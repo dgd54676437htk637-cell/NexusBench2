@@ -1,0 +1,262 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stress Test Simulator</title>
+<style>
+body {
+  background: #10141d;
+  color: white;
+  font-family: Arial, sans-serif;
+  padding: 25px;
+}
+.container {
+  max-width: 850px;
+  margin: auto;
+}
+h1 { color: #54a8ff; }
+.panel {
+  background: #1c2432;
+  padding: 20px;
+  border-radius: 12px;
+  margin: 15px 0;
+}
+input {
+  background: #10141d;
+  color: white;
+  border: 1px solid #39465a;
+  padding: 10px;
+  border-radius: 6px;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 8px 0 15px;
+}
+button {
+  padding: 12px 20px;
+  border: none;
+  border-radius: 7px;
+  cursor: pointer;
+  font-weight: bold;
+  margin-right: 8px;
+}
+.start { background: #24c78a; }
+.stop { background: #ed5151; color: white; }
+.stats {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+.stat {
+  background: #293448;
+  padding: 15px;
+  border-radius: 8px;
+}
+.stat strong {
+  display: block;
+  font-size: 25px;
+  color: #54a8ff;
+  margin-top: 8px;
+}
+#log {
+  height: 180px;
+  overflow-y: auto;
+  font-family: monospace;
+  font-size: 12px;
+  color: #a8c8ed;
+}
+.bar {
+  height: 12px;
+  background: #344258;
+  border-radius: 10px;
+  overflow: hidden;
+}
+#progress {
+  width: 0%;
+  height: 100%;
+  background: #24c78a;
+}
+</style>
+</head>
+<body>
+<div class="container">
+<h1>⚡ Stress Test Simulator</h1>
+<p>Local application performance simulation</p>
+
+<div class="panel">
+  <h3>Test Configuration</h3>
+
+  <label>Virtual Users</label>
+  <input id="users" type="number" value="50" min="1" max="500">
+
+  <label>Test Duration (seconds)</label>
+  <input id="duration" type="number" value="30" min="1" max="300">
+
+  <label>Requests per User</label>
+  <input id="requests" type="number" value="20" min="1" max="100">
+
+  <button class="start" onclick="startTest()">▶ Start Test</button>
+  <button class="stop" onclick="stopTest()">■ Stop Test</button>
+</div>
+
+<div class="panel">
+  <h3>Live Statistics</h3>
+  <div class="stats">
+    <div class="stat">Total Requests<strong id="total">0</strong></div>
+    <div class="stat">Successful<strong id="success">0</strong></div>
+    <div class="stat">Failed<strong id="failed">0</strong></div>
+    <div class="stat">Avg Response<strong id="avg">0 ms</strong></div>
+    <div class="stat">Requests / Sec<strong id="rps">0</strong></div>
+    <div class="stat">Elapsed Time<strong id="elapsed">0 s</strong></div>
+  </div>
+</div>
+
+<div class="panel">
+  <h3>Test Progress</h3>
+  <div class="bar"><div id="progress"></div></div>
+  <p id="status">Ready to start</p>
+</div>
+
+<div class="panel">
+  <h3>Activity Log</h3>
+  <div id="log"></div>
+</div>
+</div>
+
+<script>
+let running = false;
+let workers = [];
+let stats = {
+  total: 0,
+  success: 0,
+  failed: 0,
+  response: 0
+};
+
+let startTime = 0;
+let endTime = 0;
+let maxRequests = 0;
+
+function log(message) {
+  const el = document.getElementById("log");
+  el.innerHTML +=
+    `[${new Date().toLocaleTimeString()}] ${message}<br>`;
+  el.scrollTop = el.scrollHeight;
+}
+
+function updateStats() {
+  const elapsed = Math.max(
+    0.001, (Date.now() - startTime) / 1000
+  );
+
+  document.getElementById("total").textContent = stats.total;
+  document.getElementById("success").textContent = stats.success;
+  document.getElementById("failed").textContent = stats.failed;
+
+  document.getElementById("avg").textContent =
+    stats.total
+      ? Math.round(stats.response / stats.total) + " ms"
+      : "0 ms";
+
+  document.getElementById("rps").textContent =
+    (stats.total / elapsed).toFixed(1);
+
+  document.getElementById("elapsed").textContent =
+    elapsed.toFixed(1) + " s";
+
+  document.getElementById("progress").style.width =
+    Math.min(100, stats.total / maxRequests * 100) + "%";
+}
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function simulateUser(userId, requests, deadline) {
+  for (let i = 0; i < requests; i++) {
+    if (!running || Date.now() >= deadline) break;
+
+    const start = performance.now();
+
+    // Simulated application response time
+    await sleep(50 + Math.random() * 450);
+
+    if (!running) break;
+
+    const responseTime = performance.now() - start;
+    const success = Math.random() > 0.03;
+
+    stats.total++;
+    stats.response += responseTime;
+
+    if (success) {
+      stats.success++;
+    } else {
+      stats.failed++;
+    }
+
+    if (stats.total % 10 === 0) updateStats();
+  }
+
+  updateStats();
+}
+
+async function startTest() {
+  if (running) return;
+
+  const users = Number(document.getElementById("users").value);
+  const duration = Number(document.getElementById("duration").value);
+  const requests = Number(document.getElementById("requests").value);
+
+  if (
+    !Number.isInteger(users) || users < 1 || users > 500 ||
+    !Number.isInteger(duration) || duration < 1 || duration > 300 ||
+    !Number.isInteger(requests) || requests < 1 || requests > 100
+  ) {
+    alert("Enter valid configuration values.");
+    return;
+  }
+
+  stats = { total: 0, success: 0, failed: 0, response: 0 };
+  maxRequests = users * requests;
+  startTime = Date.now();
+
+  const deadline = startTime + duration * 1000;
+  running = true;
+
+  document.getElementById("log").innerHTML = "";
+  document.getElementById("status").textContent = "Running...";
+  log("Stress test started.");
+  log("Virtual users: " + users);
+
+  workers = Array.from({ length: users }, (_, i) =>
+    simulateUser(i + 1, requests, deadline)
+  );
+
+  const timer = sleep(duration * 1000);
+
+  await Promise.race([
+    Promise.all(workers),
+    timer
+  ]);
+
+  running = false;
+  await Promise.all(workers);
+
+  updateStats();
+  document.getElementById("status").textContent = "Test completed";
+  log("Stress test completed.");
+}
+
+function stopTest() {
+  if (!running) return;
+
+  running = false;
+  document.getElementById("status").textContent = "Test stopped";
+  log("Test manually stopped.");
+  updateStats();
+}
+</script>
+</body>
+</html>
